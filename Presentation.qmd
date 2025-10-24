@@ -1,0 +1,660 @@
+---
+title: "Variational Autoencorders: the cognitive scientist's favorite deep learning tool"
+author: "Alberto Barradas (Xiutik)"
+date: "2025-10-24"
+format: 
+  beamer-pdf:
+    theme: Madrid
+    colortheme: seahorse
+    fonttheme: professionalfonts
+    aspectratio: 169
+    slide_level: 3
+    colorlinks: true
+bibliography: references.bib
+bibliographystyle: apa
+header-includes: |
+  \usepackage{graphicx}  % To include graphics
+  \usepackage{amsmath}   % For math formulas
+  \usepackage{hyperref}  % For clickable links
+  \usepackage{ulem}      % Optional: for underlining text
+  \usepackage{tikz}      % For tikz graphs
+  \usetikzlibrary{positioning}
+  \usepackage{forest}    % For syntax trees
+---
+
+# Contents
+
+ 1. Supervised vs. unsupervised learning
+ 2. Deep Learning basics: classifiers and backpropagation
+ 3. Autoencoders: architecture, training, embedding, and generative modeling
+ 4. Variational Autoencoders: statistical latent space, and the reparametrization trick
+ 5. Training VAEs: loss functions, optimization, and the KL divergence
+ 6. Concept learning: VAEs in cognitive science
+
+# The DIKW Pyramid
+
+The Data-Information-Knowledge-Wisdom (DIKW) pyramid illustrates the philosophical commonground for information science and cognitive science.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=1.0]
+  % Define colors
+  \definecolor{datacolor}{RGB}{230,245,255}
+  \definecolor{infocolor}{RGB}{179,217,255}
+  \definecolor{knowledgecolor}{RGB}{128,179,255}
+  \definecolor{wisdomcolor}{RGB}{77,141,255}
+  
+  % Define the pyramid levels (trapezoids)
+  % Data level (bottom)
+  \fill[datacolor, draw=black, thick] 
+    (-4,0) -- (4,0) -- (3,1.5) -- (-3,1.5) -- cycle;
+  \node[black, font=\Large\bfseries] at (0,0.75) {DATA};
+  \node[black, font=\small] at (0,0.3) {Raw facts, observations};
+  
+  % Information level
+  \fill[infocolor, draw=black, thick] 
+    (-3,1.5) -- (3,1.5) -- (2,3) -- (-2,3) -- cycle;
+  \node[black, font=\Large\bfseries] at (0,2.25) {INFORMATION};
+  \node[black, font=\small] at (0,1.8) {Processed data, patterns};
+  
+  % Knowledge level
+  \fill[knowledgecolor, draw=black, thick] 
+    (-2,3) -- (2,3) -- (1,4.5) -- (-1,4.5) -- cycle;
+  \node[black, font=\Large\bfseries] at (0,3.75) {KNOWLEDGE};
+  \node[black, font=\small] at (0,3.3) {Understanding, insights};
+  
+  % Wisdom level (top)
+  \fill[wisdomcolor, draw=black, thick] 
+    (-1,4.5) -- (1,4.5) -- (0,6) -- cycle;
+  \node[black, font=\Large\bfseries] at (0,5.25) {WISDOM};
+  \node[black, font=\small] at (0,4.8) {Judgment, values};
+  
+  % Add arrows showing the flow
+  \draw[->, thick, gray] (-3.5,-0.8) -- (-3.5,0);
+  \node[left, gray] at (-3.5,-0.8) {Raw observations};
+  
+  \draw[->, thick, gray] (3.5,1) -- (3.5,1.5);
+  \node[right, gray] at (3.5,1) {Contextualization};
+  
+  \draw[->, thick, gray] (-2.5,2.5) -- (-2.5,3);
+  \node[left, gray] at (-2.5,2.5) {Experience};
+  
+  \draw[->, thick, gray] (1.5,4) -- (1.5,4.5);
+  \node[right, gray] at (1.5,4) {Reflection};
+\end{tikzpicture}
+\end{figure}
+
+# Traditional Machine Learning
+
+Coming from the field of optimization and systems engineering, traditional machine learning focuses on learning *functions* and *parameters* that approximate __mappings from inputs to outputs__, or __characterize the structure__ of observations in the form of data points.
+
+<!-- black box -->
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=0.8]
+  % Define the black box
+  \node[draw, fill=black!80, text=white, minimum width=3cm, minimum height=2cm, rounded corners, align=center] (blackbox) at (0,0) {Black Box \\ System $f$};
+  
+  % Input arrows and labels
+  \draw[->, thick, blue] (-4,0.5) -- (-1.5,0.5);
+  \node[left, blue] at (-4,0.5) {Input $x_1$};
+  
+  \draw[->, thick, blue] (-4,0) -- (-1.5,0);
+  \node[left, blue] at (-4,0) {Input $x_2$};
+  
+  \draw[->, thick, blue] (-4,-0.5) -- (-1.5,-0.5);
+  \node[left, blue] at (-4,-0.5) {Input $x_n$};
+  
+  % Dots for more inputs
+  \node at (-2.8,0) {$\vdots$};
+  
+  % Output arrows and labels
+  \draw[->, thick, red] (1.5,0.5) -- (4,0.5);
+  \node[right, red] at (4,0.5) {Output $y_1$};
+  
+  \draw[->, thick, red] (1.5,0) -- (4,0);
+  \node[right, red] at (4,0) {Output $y_2$};
+  
+  \draw[->, thick, red] (1.5,-0.5) -- (4,-0.5);
+  \node[right, red] at (4,-0.5) {Output $y_m$};
+  
+  % Dots for more outputs
+  \node at (2.8,0) {$\vdots$};
+  
+  % Function notation
+  \node[below] at (0,-1.5) {$\mathbf{y} = f(\mathbf{x}, \theta)$};
+\end{tikzpicture}
+\end{figure}
+
+# Supervised vs. Unsupervised Learning
+
+:::: {.columns}
+
+::: {.column width=50%}
+**Supervised Learning**: Learning a function $\hat{f}$ that maps input features $x$ to output labels $y$, based on a labeled dataset $D = \{(x_i, y_i)\}_{i=1}^{N}$. [@murphy2022probabilistic]
+ <!-- The model is trained to minimize the prediction error on the training data, allowing it to generalize to unseen data. The predicted class label $\hat{y}$ for a new input $x$ is given by: -->
+
+$$
+\hat{y} = \hat{f} (x, \theta) \approx \arg\max_{c=1}^{C} p(y = c|x, D)
+$$
+
+<!-- For this learning paradigm, the selected function $\hat{f}$ is typically optimized by modifying its parameters $\theta$ to minimize a loss function that quantifies the discrepancy between the predicted labels and the true labels in the training set. -->
+:::
+
+::: {.column width=50%}
+**Unsupervised Learning**: Learning the underlying structure or distribution of the input data $x$ *without relying on labeled outputs*. The model aims to capture **patterns**, **clusters**, or **latent representations** within the data.
+<!-- The learned representation can be used for various purposes, such as dimensionality reduction, clustering, or generative modeling. The predicted output $\hat{y}$ for a new input $x$ is given by: -->
+<!-- 
+$$
+\hat{y} = \hat{f} (\theta, x) \approx p(x|D)
+$$ 
+-->
+<!-- For unsupervised learning, the function $\hat{f}$ is optimized to capture the statistical properties of the input data, often through techniques like density estimation or representation learning. -->
+:::
+
+::::
+
+# A deep learning classifier
+
+Characterized by a **chain of differentiable functions** (layers), **non-linear mappings** between them, and commonly trained via **backpropagation** and **gradient descent**.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=0.6]
+  % Input MNIST image
+  \node[draw, fill=gray!20, minimum width=1.5cm, minimum height=1.5cm] (input) at (0,0) {};
+  \node[above] at (input.north) {\textbf{Input}};
+  \node[below] at (input.south) {28$\times$28$\times$1};
+  
+  % Draw a simple "3" pattern in the input
+  \draw[thick] (input.center) +(-0.3,0.3) -- +(0.2,0.3) -- +(0.2,0.1) -- +(-0.1,0.1) -- +(0.2,0.1) -- +(0.2,-0.3) -- +(-0.3,-0.3);
+  
+  % Conv1 Layer - show depth with multiple rectangles
+  \node[draw, fill=blue!30, minimum width=1.2cm, minimum height=1.2cm] (conv1_1) at (3,0) {};
+  \node[draw, fill=blue!25, minimum width=1.2cm, minimum height=1.2cm] (conv1_2) at (3.1,0.1) {};
+  \node[draw, fill=blue!20, minimum width=1.2cm, minimum height=1.2cm] (conv1_3) at (3.2,0.2) {};
+  \node[above] at (3.2,1.2) {\textbf{Conv1}};
+  \node[below] at (3.1,-1.2) {\footnotesize 32$\times$3$\times$3, BN};
+  \node[below] at (3.1,-2.5) {\footnotesize ReLU, MaxPool};
+  
+  % Conv2 Layer
+  \node[draw, fill=green!30, minimum width=1.0cm, minimum height=1.0cm] (conv2_1) at (6,0) {};
+  \node[draw, fill=green!25, minimum width=1.0cm, minimum height=1.0cm] (conv2_2) at (6.15,0.1) {};
+  \node[draw, fill=green!20, minimum width=1.0cm, minimum height=1.0cm] (conv2_3) at (6.3,0.2) {};
+  \node[draw, fill=green!15, minimum width=1.0cm, minimum height=1.0cm] (conv2_4) at (6.45,0.3) {};
+  \node[above] at (6.3,1.1) {\textbf{Conv2}};
+  \node[below] at (6.2,-1.1) {\footnotesize 64$\times$3$\times$3, BN};
+  \node[below] at (6.2,-2.0) {\footnotesize ReLU, MaxPool};
+  
+  % Conv3 Layer
+  \node[draw, fill=red!30, minimum width=0.8cm, minimum height=0.8cm] (conv3_1) at (9,0) {};
+  \node[draw, fill=red!25, minimum width=0.8cm, minimum height=0.8cm] (conv3_2) at (9.1,0.08) {};
+  \node[draw, fill=red!20, minimum width=0.8cm, minimum height=0.8cm] (conv3_3) at (9.2,0.16) {};
+  \node[draw, fill=red!15, minimum width=0.8cm, minimum height=0.8cm] (conv3_4) at (9.3,0.24) {};
+  \node[draw, fill=red!10, minimum width=0.8cm, minimum height=0.8cm] (conv3_5) at (9.4,0.32) {};
+  \node[above] at (9.4,0.8) {\textbf{Conv3}};
+  \node[below] at (9.2,-0.7) {\footnotesize 128$\times$3$\times$3, BN};
+  \node[below] at (9.2,-1.5) {\footnotesize ReLU, MaxPool};
+  
+  % Flatten
+  \node[draw, fill=yellow!30, minimum width=0.3cm, minimum height=3cm] (flatten) at (11.5,0) {};
+  \node[above] at (flatten.north) {\textbf{Flatten}};
+  \node[below] at (flatten.south) {\footnotesize 1152};
+  
+  % FC1 Layer - represent as multiple neurons
+  \node[circle, draw, fill=purple!30, minimum size=0.15cm] (fc1_1) at (13.5,0.4) {};
+  \node[circle, draw, fill=purple!30, minimum size=0.15cm] (fc1_2) at (13.5,0.2) {};
+  \node[circle, draw, fill=purple!30, minimum size=0.15cm] (fc1_3) at (13.5,0) {};
+  \node[circle, draw, fill=purple!30, minimum size=0.15cm] (fc1_4) at (13.5,-0.2) {};
+  \node[circle, draw, fill=purple!30, minimum size=0.15cm] (fc1_5) at (13.5,-0.4) {};
+  \node at (13.5,-0.6) {\vdots};
+  \node[above] at (13.5,0.7) {\textbf{FC1}};
+  \node[below] at (13.5,-3.0) {\footnotesize 256 neurons};
+  \node[below] at (13.5,-3.4) {\footnotesize ReLU, Dropout};
+  
+  % FC2 (Output) Layer - 10 classes
+  \node[circle, draw, fill=orange!30, minimum size=0.15cm] (fc2_0) at (16,0.8) {\tiny 0};
+  \node[circle, draw, fill=orange!30, minimum size=0.15cm] (fc2_1) at (16,0.6) {\tiny 1};
+  \node[circle, draw, fill=orange!30, minimum size=0.15cm] (fc2_2) at (16,0.4) {\tiny 2};
+  \node[circle, draw, fill=orange!80, minimum size=0.15cm] (fc2_3) at (16,0.2) {\tiny 3};
+  \node[circle, draw, fill=orange!30, minimum size=0.15cm] (fc2_4) at (16,0) {\tiny 4};
+  \node[circle, draw, fill=orange!30, minimum size=0.15cm] (fc2_5) at (16,-0.2) {\tiny 5};
+  \node[circle, draw, fill=orange!30, minimum size=0.15cm] (fc2_6) at (16,-0.4) {\tiny 6};
+  \node[circle, draw, fill=orange!30, minimum size=0.15cm] (fc2_7) at (16,-0.6) {\tiny 7};
+  \node[circle, draw, fill=orange!30, minimum size=0.15cm] (fc2_8) at (16,-0.8) {\tiny 8};
+  \node[circle, draw, fill=orange!30, minimum size=0.15cm] (fc2_9) at (16,-1.0) {\tiny 9};
+  \node[above] at (16,1.1) {\textbf{Output}};
+  \node[below] at (16,-1.3) {\footnotesize 10 classes};
+  
+  % Main arrows between layers
+  \draw[->, thick] (input.east) -- (conv1_1.west);
+  \draw[->, thick] (conv1_1.east) -- (conv2_1.west);
+  \draw[->, thick] (conv2_1.east) -- (conv3_1.west);
+  \draw[->, thick] (conv3_1.east) -- (flatten.west);
+  \draw[->, thick] (flatten.east) -- (fc1_3.west);
+  
+  % Connect FC1 to FC2 - fully connected layer
+  \foreach \i in {1,2,3,4,5} {
+    \foreach \j in {0,1,2,3,4,5,6,7,8,9} {
+      \draw[->, very thin, gray!50] (fc1_\i.east) -- (fc2_\j.west);
+    }
+  }
+  
+  % Add prediction arrow
+  \draw[->, very thick, red] (fc2_3.east) -- +(1,0);
+  \node[right, red] at (17.2,0.2) {\footnotesize Prediction: "3"};
+  
+\end{tikzpicture}
+\end{figure}
+
+# Receptive Fields and Feature Maps
+Convolutional layers use **filters** (kernels) that slide over the input data to detect local patterns. Each filter produces a **feature map** that highlights the presence of specific features in the input.
+
+![Convolutional Layer](img/comparative_layer_1_epoch_29.png)
+
+# The Visual Cortex
+<!-- Hubel Wissel Nobel -->
+https://www.nobelprize.org/prizes/medicine/1981/summary/
+
+
+::::{.columns}
+
+:::{.column width=30%}
+![Hubel Wiesel](img/cat.png)
+[@li2022artificial]
+:::
+
+:::{.column width=20%}
+:::
+
+:::{.column width=50%}
+![Visual Cortex](img/visual_cortex.jpg)
+[@herzog2014vision]
+:::
+
+::::
+
+# What if we don't have labels?
+**Autoencoders** are a type of neural network designed to learn efficient codings of input data in an unsupervised manner by compressing the input into a latent-space representation and then reconstructing the output from this representation.
+
+---
+
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=0.8]
+  % Define node styles
+  \tikzstyle{neuron}=[circle, draw, fill=blue!30, minimum size=0.2cm]
+  \tikzstyle{input}=[circle, draw, fill=green!30, minimum size=0.2cm]
+  \tikzstyle{latent}=[circle, draw, fill=red!50, minimum size=0.2cm]
+  \tikzstyle{output}=[circle, draw, fill=orange!30, minimum size=0.2cm]
+  
+  % Input layer (32 nodes)
+  \foreach \i in {1,...,32} {
+    \node[input] (I\i) at (0, {4 - 0.2*\i}) {};
+  }
+  \node[above] at (0, 5) {\textbf{Input}};
+  \node[below] at (0, -5.1) {\footnotesize 32 nodes};
+  
+  % Hidden layer 1 (16 nodes)
+  \foreach \i in {1,...,16} {
+    \node[neuron] (H1\i) at (3, {2 - 0.2*\i}) {};
+  }
+  \node[above] at (3, 2.7) {\textbf{Encoder}};
+  \node[below] at (3, -2.7) {\footnotesize 16 nodes};
+  
+  % Latent layer (2 nodes)
+  \node[latent] (L1) at (6, 0.15) {};
+  \node[latent] (L2) at (6, -0.15) {};
+  \node[above] at (6, 0.7) {\textbf{Latent}};
+  \node[below] at (6, -0.7) {\footnotesize 2 nodes};
+  
+  % Hidden layer 2 (16 nodes) - Decoder
+  \foreach \i in {1,...,16} {
+    \node[neuron] (H2\i) at (9, {2 - 0.2*\i}) {};
+  }
+  \node[above] at (9, 2.7) {\textbf{Decoder}};
+  \node[below] at (9, -2.7) {\footnotesize 16 nodes};
+  
+  % Output layer (32 nodes)
+  \foreach \i in {1,...,32} {
+    \node[output] (O\i) at (12, {4 - 0.2*\i}) {};
+  }
+  \node[above] at (12, 5) {\textbf{Output}};
+  \node[below] at (12, -5.1) {\footnotesize 32 nodes};
+  
+  % Connections Input to Hidden1
+  \foreach \i in {1,...,32} {
+    \foreach \j in {1,...,16} {
+      \draw[->, very thin, gray!40] (I\i) -- (H1\j);
+    }
+  }
+  
+  % Connections Hidden1 to Latent
+  \foreach \i in {1,...,16} {
+    \foreach \j in {1,2} {
+      \draw[->, very thin, gray!40] (H1\i) -- (L\j);
+    }
+  }
+  
+  % Connections Latent to Hidden2
+  \foreach \i in {1,2} {
+    \foreach \j in {1,...,16} {
+      \draw[->, very thin, gray!40] (L\i) -- (H2\j);
+    }
+  }
+  
+  % Connections Hidden2 to Output
+  \foreach \i in {1,...,16} {
+    \foreach \j in {1,...,32} {
+      \draw[->, very thin, gray!40] (H2\i) -- (O\j);
+    }
+  }
+  
+  % Add labels for the flow
+  \node[below, rotate=90] at (1.5, 0) {\footnotesize Compression};
+  \node[below, rotate=90] at (10.5, 0) {\footnotesize Reconstruction};
+  
+  % Add mathematical notation
+  \node[below] at (6, -1.5) {$z = f_{enc}(x)$};
+  \node[below] at (6, -2.0) {$\hat{x} = f_{dec}(z)$};
+  
+\end{tikzpicture}
+\end{figure}
+
+# Autoencoder Architecture
+An autoencoder consists of two main parts:
+
+1. **Encoder**: Maps the input data $x$ to a latent representation $z$.
+2. **Decoder**: Reconstructs the input data $\hat{x}$ from the latent representation $z$.
+
+## Training Objective
+The autoencoder is trained to minimize the reconstruction error between the input $x$ and the output $\hat{x}$, typically using a loss function such as Mean Squared Error (MSE):
+
+$$
+\mathcal{L}(x, \hat{x}) = ||x - \hat{x}||^2
+$$
+
+# Variational Autoencoders (VAEs)
+Introducing a probabilistic approach to the latent space; Instead of mapping inputs to fixed points in the latent space, VAEs map inputs to a **distribution** over the latent space. [@higgins2016early]
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=0.7]
+  % Define node styles
+  \tikzstyle{neuron}=[circle, draw, fill=blue!30, minimum size=0.15cm]
+  \tikzstyle{input}=[circle, draw, fill=green!30, minimum size=0.15cm]
+  \tikzstyle{mu}=[circle, draw, fill=purple!50, minimum size=0.2cm]
+  \tikzstyle{sigma}=[circle, draw, fill=cyan!50, minimum size=0.2cm]
+  \tikzstyle{latent}=[circle, draw, fill=red!50, minimum size=0.2cm]
+  \tikzstyle{output}=[circle, draw, fill=orange!30, minimum size=0.15cm]
+  
+  % Input layer (16 nodes for better visibility)
+  \foreach \i in {1,...,16} {
+    \node[input] (I\i) at (0, {2.4 - 0.3*\i}) {};
+  }
+  \node[above] at (0, 3) {\textbf{Input}};
+  \node[below] at (0, -2.5) {\footnotesize 32 nodes};
+  
+  % Encoder layer (8 nodes)
+  \foreach \i in {1,...,8} {
+    \node[neuron] (E\i) at (2.5, {1.2 - 0.3*\i}) {};
+  }
+  \node[above] at (2.5, 1.7) {\textbf{Encoder}};
+  \node[below] at (2.5, -1.7) {\footnotesize 16 nodes};
+  
+  % μ and σ nodes - more spread out vertically
+  \node[mu] (mu1) at (5, 2.0) {$\mu_1$};
+  \node[mu] (mu2) at (5, 0.8) {$\mu_2$};
+  \node[sigma] (sigma1) at (5, -0.8) {$\sigma_1$};
+  \node[sigma] (sigma2) at (5, -2.0) {$\sigma_2$};
+  
+  % Sampled latent variables z
+  \node[latent] (z1) at (9,  0.8) {$z_1$};
+  \node[latent] (z2) at (9, -0.8) {$z_2$};
+  
+  % Decoder layer (8 nodes)
+  \foreach \i in {1,...,8} {
+    \node[neuron] (D\i) at (11.5, {1.2 - 0.3*\i}) {};
+  }
+  \node[above] at (11.5, 1.7) {\textbf{Decoder}};
+  \node[below] at (11.5, -1.7) {\footnotesize 16 nodes};
+  
+  % Output layer (16 nodes)
+  \foreach \i in {1,...,16} {
+    \node[output] (O\i) at (14, {2.4 - 0.3*\i}) {};
+  }
+  \node[above] at (14, 3) {\textbf{Output}};
+  \node[below] at (14, -2.5) {\footnotesize 32 nodes};
+  
+  % Connections Input to Encoder
+  \foreach \i in {1,...,16} {
+    \foreach \j in {1,...,8} {
+      \draw[->, very thin, gray!30] (I\i) -- (E\j);
+    }
+  }
+  
+  % Connections Encoder to μ and σ
+  \foreach \i in {1,...,8} {
+    \draw[->, very thin, blue!60] (E\i) -- (mu1);
+    \draw[->, very thin, blue!60] (E\i) -- (mu2);
+    \draw[->, very thin, red!60] (E\i) -- (sigma1);
+    \draw[->, very thin, red!60] (E\i) -- (sigma2);
+  }
+  
+  % Reparameterization trick connections
+  \draw[->, thick, purple] (mu1) -- (z1);
+  \draw[->, thick, purple] (mu2) -- (z2);
+  \draw[->, thick, cyan] (sigma1) -- (z1);
+  \draw[->, thick, cyan] (sigma2) -- (z2);
+
+  
+  % Connections z to Decoder
+  \foreach \j in {1,...,8} {
+    \draw[->, very thin, gray!50] (z1) -- (D\j);
+    \draw[->, very thin, gray!50] (z2) -- (D\j);
+  }
+  
+  % Connections Decoder to Output
+  \foreach \i in {1,...,8} {
+    \foreach \j in {1,...,16} {
+      \draw[->, very thin, gray!30] (D\i) -- (O\j);
+    }
+  }
+  
+  % Labels and equations
+  \node[above] at (5, 3) {\footnotesize \textbf{Distribution}};
+  \node[above] at (5, 2.5) {\footnotesize \textbf{Parameters}};
+  
+  \node[above] at (9, 2) {\footnotesize \textbf{Latent}};
+  \node[above] at (9, 1.5) {\footnotesize \textbf{Variables}};
+  
+  
+\end{tikzpicture}
+\end{figure}
+
+
+# VAE Latent Space
+
+:::: {.columns}
+
+::: {.column width=50%}
+In VAEs, the encoder outputs parameters of a probability distribution (typically Gaussian) over the latent variables $z$. The decoder then samples from this distribution to reconstruct the input data.
+
+$$
+q_\phi(z|x) = \mathcal{N}(z; \mu_\phi(x), \sigma^2_\phi(x)I)
+$$
+
+:::
+
+::: {.column width=50%}
+**The Reparameterization Trick**
+
+To allow backpropagation through the stochastic sampling process, VAEs use the reparameterization trick. This involves expressing the sampled latent variable $z$ as a deterministic function of the encoder outputs and a random variable $\epsilon$:
+
+$$
+z = \mu_\phi(x) + \sigma_\phi(x) \odot \epsilon, \quad \epsilon \sim \mathcal{N}(0, I)
+$$
+
+:::
+
+::::
+
+# Reparametrized
+
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=0.7]
+  % Define node styles
+  \tikzstyle{neuron}=[circle, draw, fill=blue!30, minimum size=0.15cm]
+  \tikzstyle{input}=[circle, draw, fill=green!30, minimum size=0.15cm]
+  \tikzstyle{mu}=[circle, draw, fill=purple!50, minimum size=0.2cm]
+  \tikzstyle{sigma}=[circle, draw, fill=cyan!50, minimum size=0.2cm]
+  \tikzstyle{latent}=[circle, draw, fill=red!50, minimum size=0.2cm]
+  \tikzstyle{output}=[circle, draw, fill=orange!30, minimum size=0.15cm]
+  \tikzstyle{epsilon}=[circle, draw, fill=yellow!50, minimum size=0.15cm]
+  
+  % Input layer (16 nodes for better visibility)
+  \foreach \i in {1,...,16} {
+    \node[input] (I\i) at (0, {2.4 - 0.3*\i}) {};
+  }
+  \node[above] at (0, 3) {\textbf{Input}};
+  \node[below] at (0, -2.5) {\footnotesize 32 nodes};
+  
+  % Encoder layer (8 nodes)
+  \foreach \i in {1,...,8} {
+    \node[neuron] (E\i) at (2.5, {1.2 - 0.3*\i}) {};
+  }
+  \node[above] at (2.5, 1.7) {\textbf{Encoder}};
+  \node[below] at (2.5, -1.7) {\footnotesize 16 nodes};
+  
+  % ε (epsilon) nodes for reparameterization trick - moved to top
+  \node[epsilon] (eps1) at (7, 3.5) {$\epsilon_1$};
+  \node[epsilon] (eps2) at (7, 2.5) {$\epsilon_2$};
+  \node[below] at (7, 4.8) {\footnotesize $\epsilon \sim \mathcal{N}(0,I)$};
+  
+  % μ and σ nodes - more spread out vertically
+  \node[mu] (mu1) at (5, 2.0) {$\mu_1$};
+  \node[mu] (mu2) at (5, 0.8) {$\mu_2$};
+  \node[sigma] (sigma1) at (5, -0.8) {$\sigma_1$};
+  \node[sigma] (sigma2) at (5, -2.0) {$\sigma_2$};
+  
+  % Sampled latent variables z
+  \node[latent] (z1) at (9,  0.8) {$z_1$};
+  \node[latent] (z2) at (9, -0.8) {$z_2$};
+  
+  % Decoder layer (8 nodes)
+  \foreach \i in {1,...,8} {
+    \node[neuron] (D\i) at (11.5, {1.2 - 0.3*\i}) {};
+  }
+  \node[above] at (11.5, 1.7) {\textbf{Decoder}};
+  \node[below] at (11.5, -1.7) {\footnotesize 16 nodes};
+  
+  % Output layer (16 nodes)
+  \foreach \i in {1,...,16} {
+    \node[output] (O\i) at (14, {2.4 - 0.3*\i}) {};
+  }
+  \node[above] at (14, 3) {\textbf{Output}};
+  \node[below] at (14, -2.5) {\footnotesize 32 nodes};
+  
+  % Connections Input to Encoder
+  \foreach \i in {1,...,16} {
+    \foreach \j in {1,...,8} {
+      \draw[->, very thin, gray!30] (I\i) -- (E\j);
+    }
+  }
+  
+  % Connections Encoder to μ and σ
+  \foreach \i in {1,...,8} {
+    \draw[->, very thin, blue!60] (E\i) -- (mu1);
+    \draw[->, very thin, blue!60] (E\i) -- (mu2);
+    \draw[->, very thin, red!60] (E\i) -- (sigma1);
+    \draw[->, very thin, red!60] (E\i) -- (sigma2);
+  }
+  
+  % Reparameterization trick connections
+  \draw[->, thick, purple] (mu1) -- (z1);
+  \draw[->, thick, purple] (mu2) -- (z2);
+  \draw[->, thick, cyan] (sigma1) -- (z1);
+  \draw[->, thick, cyan] (sigma2) -- (z2);
+  \draw[->, thick, yellow!70!black] (eps1) -- (z1);
+  \draw[->, thick, yellow!70!black] (eps2) -- (z2);
+  
+  % Connections z to Decoder
+  \foreach \j in {1,...,8} {
+    \draw[->, very thin, gray!50] (z1) -- (D\j);
+    \draw[->, very thin, gray!50] (z2) -- (D\j);
+  }
+  
+  % Connections Decoder to Output
+  \foreach \i in {1,...,8} {
+    \foreach \j in {1,...,16} {
+      \draw[->, very thin, gray!30] (D\i) -- (O\j);
+    }
+  }
+  
+  % Labels and equations
+  \node[above] at (5, 3) {\footnotesize \textbf{Distribution}};
+  \node[above] at (5, 2.5) {\footnotesize \textbf{Parameters}};
+  
+  \node[above] at (9, 2) {\footnotesize \textbf{Latent}};
+  \node[above] at (9, 1.5) {\footnotesize \textbf{Variables}};
+  
+  % Reparameterization equation
+  \node[below] at (8, -1.2) {\footnotesize $z = \mu + \sigma \odot \epsilon$};
+  
+\end{tikzpicture}
+\end{figure}
+
+# VAE Loss Function
+The VAE loss function consists of two components:
+
+1. **Reconstruction Loss**: Measures how well the decoder reconstructs the input data.
+2. **KL Divergence**: Regularizes the latent space to ensure that the learned distribution is close to a prior distribution (usually a standard normal distribution).
+
+$$
+\mathcal{L}_{VAE} = \mathbb{E}_{q_\phi(z|x)}[\log p_\theta(x|z)] - D_{KL}(q_\phi(z|x) || p(z))
+$$
+
+The Kullback-Leibler (KL) divergence term encourages the learned latent distribution to be similar to the prior distribution:
+
+$$
+D_{KL}(q_\phi(z|x) || p(z)) = \frac{1}{2} \sum_{j=1}^{d} \left( \mu_j^2 + \sigma_j^2 - \log \sigma_j^2 - 1 \right)
+$$
+
+# VAEs in Cognitive Science
+The original article by Higgins et al. (2016) [@higgins2016early] suggested that VAEs could model human concept learning by capturing the underlying structure of sensory inputs and generating new examples based on **learned concepts**. This aligns with cognitive theories that propose humans learn abstract representations of concepts from sensory experiences.
+
+![MNIST VAE](img/vae_architecture.png)
+
+# Example one: Learning faces of emotions
+VAEs have been used to model how humans learn and represent facial expressions of emotions. By training VAEs on datasets of facial images, researchers have shown that the latent space can capture meaningful variations in facial features corresponding to different emotional states.
+![VAE Faces](img/faces.png)
+
+---
+
+![Emotions Latent Space](img/emotions_latent_space.png)
+
+---
+
+![Negative Emotions](img/negative_emotions.png)
+
+# Example two: Predictive coding and the free energy principle
+
+VAEs are a useful model to understand the brain's predictive coding mechanisms, where the brain continuously generates predictions about incoming sensory data and updates its beliefs based on prediction errors. The VAE framework aligns with the free energy principle, which posits that the brain minimizes a free energy bound on surprise to maintain a stable internal model of the world. [@friston2012free]
+
+![Free Energy Principle](img/free_energy_principle.jpg)
+
+---
+
+![Free Energy Principle](img/free_energy_principle.png)
+
+
+# Material
+
+The material for this talk can be found in this GitHub repository:
+
+https://github.com/abcsds/VAEs-in-CogSci
+
+# References
